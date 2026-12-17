@@ -50,6 +50,34 @@ class Formats(unittest.TestCase):
         for v in (0, 1, -1, 2 ** 31 - 1, -2 ** 31, 0.5, -0.0, 1e300, -1e-310, 4294967296.5, 3.0):
             self.assertEqual(LJ.kn_value(LJ.kn_encode(v)), v)
 
+    def test_luajit_bitops(self):
+        from luarecomp import detect, diagnose, verify
+        from unittest.mock import patch
+
+        # LuaJIT 2.1.1791988261, stripped: local a,b=...; return ~a,a&b,a|b,a~b,a<<b,a>>b,a~>>b
+        data = bytes.fromhex("1b4c4a021a 2b82000900000009 47000003 59020000 5a030100 5b040100 "
+                             "5c050100 5d060100 5e070100 5f080100 4a020800 00")
+        st = R.standard("luajit2.1")
+        ch = R.parse(data, st)
+        self.assertEqual([ch.isa.opname(w & 255) for w in ch.root["code"][1:-1]],
+                         ["BNOT", "BAND", "BOR", "BXOR", "BSHL", "BSHR", "BSAR"])
+        self.assertEqual(verify.verify(ch), [])
+        self.assertEqual(detect.inspect([data])["profile"]["lua"], "luajit2.1")
+        self.assertEqual(R.to_std(R.from_std(data, AFFINE[st.lua]), AFFINE[st.lua]), data)
+        flagged = R.Profile({"lua": st.lua, "flags": 0x1a, "opcodes": {"type": "affine", "add": 11}})
+        self.assertEqual(flagged.isa.num, 104)
+        self.assertEqual(R.to_std(R.from_std(data, flagged), flagged), data)
+        self.assertEqual(st.isa.num, 97)
+        with patch.object(RT, "load_check", return_value=(False, "incompatible bytecode")):
+            result = diagnose.check(data, st)
+            self.assertEqual(result.stage, "load")
+            self.assertIn("BITOP", result.lines[-1])
+        # The same opcode numbers are runtime-only in older dumps.
+        self.assertTrue(verify.verify(R.parse(data[:4] + b"\x0a" + data[5:], st)))
+        for header, version in [(b"\x01\x12", "luajit2.0"), (b"\x02\x3a", st.lua)]:
+            with self.assertRaisesRegex(R.FormatError, "unknown flag"):
+                R.parse(data[:3] + header + data[5:], R.standard(version))
+
     def test_compile_error_message(self):
         with self.assertRaises(RT.CompileError) as cm:
             R.compile(b"local x = = 1", AFFINE["5.3"])

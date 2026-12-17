@@ -29,6 +29,8 @@ class Verify(unittest.TestCase):
                     self.skipTest("%s not available" % v)
                 continue
             st = R.standard(v)
+            if v == "luajit2.1" and RT.runtime(v).eval(b"loadstring('return ... & 1') ~= nil"):
+                isa = ISA.LUAJIT21_BITOP
             ch = R.parse(RT.compile_std(b"return 1", v, b"=x", strip=True), st)
             ch.root["code"] = list(range(isa.num))
             fn = RT.runtime(v).eval(b"""function(b, n) local f = assert(loadstring(b))

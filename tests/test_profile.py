@@ -48,7 +48,8 @@ class ProfileErrors(unittest.TestCase):
         for fn in os.listdir(here):
             if fn.endswith(".json"):
                 with self.subTest(profile=fn):
-                    R.Profile.load(os.path.join(here, fn))
+                    self.assertEqual(R.Profile.load(fn[:-5]).to_dict(),
+                                     R.Profile.load(os.path.join(here, fn)).to_dict())
 
     def test_v1_profile_is_lua53(self):
         p = R.Profile(json.loads('{"signature": "47414d45", "format": 1}'))

@@ -2,7 +2,7 @@
 
 本工具不写编译器，也不写虚拟机。编译和执行都交给真实的 Lua / LuaJIT，它只负责在「标准字节码」和「魔改字节码」之间做格式转换，再在标准格式上做分析和修改。
 
-支持 Lua 5.1 – 5.4、LuaJIT 2.0 / 2.1。Python 3.10+，依赖 [lupa](https://github.com/scoder/lupa)。用法见 [README](../README.md)。
+支持 Lua 5.1 – 5.4、LuaJIT 2.0 / 2.1。Python 3.10+，依赖 [lupa](https://github.com/scoder/lupa)。用法见 [中文指南](../README.zh-CN.md)。
 
 ## 数据怎么流动
 
@@ -126,6 +126,6 @@ Lua 5.3 的每条指令是一个 32 位字。下面是标准布局，以及仓�
 
 ---
 
-本工具用于学习、研究，以及在你有权修改的软件上做互操作和 Mod 开发。完整的使用边界见 [README](../README.md#使用边界与免责声明)。
+本工具用于学习、研究，以及在你有权修改的软件上做互操作和 Mod 开发。完整的使用边界见 [中文指南](../README.zh-CN.md#使用边界与免责声明)。
 
 问题和建议请到 [GitHub Issues](https://github.com/LotusQwQ/luarecomp/issues) 提交。

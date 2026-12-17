@@ -14,7 +14,7 @@ Opcode numbers are not needed for parsing, so candidates are tried with raw opco
 import itertools
 import struct
 
-from . import core
+from . import core, luajit
 from .errors import FormatError, RecompError
 from .profile import STD_LUAC_DATA, Profile
 
@@ -174,9 +174,9 @@ def _luajit_candidates(data):
         if ver not in (1, 2):
             continue
         flags = data[k + 1]
-        if flags & ~0xF or (ver == 1 and flags & 8):
-            continue
         lua = "luajit2.0" if ver == 1 else "luajit2.1"
+        if flags & ~luajit.known_flags(lua):
+            continue
         out.append(Candidate({"name": "draft", "lua": lua, "signature": data[:k].hex(), "version": ver},
                              "LuaJIT %s dump, flags %#x" % (lua[6:], flags)))
     return out

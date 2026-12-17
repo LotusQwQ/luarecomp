@@ -34,6 +34,9 @@ class Chunk:
 
     @property
     def isa(self):
+        if self.lua.startswith("luajit"):
+            from .luajit import dump_isa
+            return dump_isa(self.lua, self.flags)
         return ISA.ISAS[self.lua]
 
     def walk(self):
@@ -60,9 +63,9 @@ class Chunk:
 class InsnCodec:
     """Converts instruction words between a profile's encoding and the standard one."""
 
-    def __init__(self, prof):
+    def __init__(self, prof, isa=None):
         self.p = prof
-        self.isa = prof.isa
+        self.isa = isa or prof.isa
         self.dec_hook = prof.hook("decode_instruction")
         self.enc_hook = prof.hook("encode_instruction")
         self.fast = (prof.opcodes_identity and not prof.custom_layout and not (self.dec_hook or self.enc_hook)) \

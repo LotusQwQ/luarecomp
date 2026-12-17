@@ -8,12 +8,28 @@ The chunk keeps prototypes as a flat list in file order, which makes round trips
 """
 import struct
 
+from . import isa as ISA
 from .errors import FormatError
 from .puc import Chunk, InsnCodec, _Strings
 
 F_BE, F_STRIP, F_FFI, F_FR2 = 1, 2, 4, 8
+F_BITOP = 0x10
+PROTO_BITOP = 0x80
 KGC_CHILD, KGC_TAB, KGC_I64, KGC_U64, KGC_COMPLEX, KGC_STR = 0, 1, 2, 3, 4, 5
 KTAB_NIL, KTAB_FALSE, KTAB_TRUE, KTAB_INT, KTAB_NUM, KTAB_STR = 0, 1, 2, 3, 4, 5
+
+
+def known_flags(lua):
+    flags = F_BE | F_STRIP | F_FFI
+    if lua == "luajit2.1":
+        flags |= F_FR2 | F_BITOP
+    return flags
+
+
+def dump_isa(lua, flags):
+    if lua == "luajit2.1" and flags & F_BITOP:
+        return ISA.LUAJIT21_BITOP
+    return ISA.ISAS[lua]
 
 
 class _R:
@@ -158,17 +174,19 @@ def parse(data, prof, trace=False):
     if ver != prof.version:
         r.fail("version byte %d, profile expects %d" % (ver, prof.version), "version", offset=r.i - 1,
                hint="LuaJIT 2.0 dumps use version 1, 2.1 uses 2")
+    flag_offset = r.i
     flags = r.uleb("flags")
     if prof.flags is not None and flags != prof.flags:
         r.fail("flags %#x, profile expects %#x" % (flags, prof.flags), "flags")
-    if flags & ~0xF:
-        r.fail("unknown flag bits %#x" % flags, "flags", hint="standard flags: 1=big-endian 2=strip 4=ffi 8=fr2")
+    unknown = flags & ~known_flags(prof.lua)
+    if unknown:
+        r.fail("unknown flag bits %#x for %s" % (unknown, prof.lua), "flags", offset=flag_offset)
     e = ">" if flags & F_BE else "<"
     chunkname = None
     if not flags & F_STRIP:
         n = r.uleb("chunkname.len")
         chunkname = r.strs.decode(r.bytes(n, "chunkname"), "source")
-    codec = InsnCodec(prof)
+    codec = InsnCodec(prof, dump_isa(prof.lua, flags))
     protos = []
     while True:
         r.path = "proto#%d" % len(protos)
@@ -242,7 +260,7 @@ def dump(chunk, prof, trace=False):
     if chunk.lua != prof.lua:
         raise FormatError("chunk is %s but the profile %r is for %s" % (chunk.lua, prof.name, prof.lua))
     strs = _Strings(prof)
-    codec = InsnCodec(prof)
+    codec = InsnCodec(prof, chunk.isa)
     flags = chunk.flags
     e = ">" if flags & F_BE else "<"
     out = bytearray(prof.signature)

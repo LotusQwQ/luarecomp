@@ -8,7 +8,7 @@ Three layers, each one only runs when the previous one passed:
   3. semantics  -> static verifier on the converted code + load in the real VM; violations
                    are grouped per opcode so a wrong opcode-map entry stands out
 """
-from . import core, runtime, verify
+from . import core, luajit, runtime, verify
 from .errors import FormatError, RecompError, hexdump
 from .profile import standard
 
@@ -99,6 +99,9 @@ def check(data, prof, name="chunk", verbose=True, run_verify=True):
     if not ok:
         r.stage = r.stage or "load"
         r.lines.append("the real %s VM refuses the converted chunk: %s" % (prof.lua, err))
+        if prof.lua == "luajit2.1" and ch.flags & luajit.F_BITOP:
+            r.lines.append("this chunk uses bit operators (BITOP 0x10), which require LuaJIT "
+                           "2.1.1784535649 or newer; check the LuaJIT bundled with lupa")
         return r
     if r.stage is None:
         r.ok = True

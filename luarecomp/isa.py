@@ -318,6 +318,13 @@ LOOP rbase ___ jump
 ILOOP rbase ___ jump
 JLOOP rbase ___ lit
 JMP rbase ___ jump
+*BNOT dst ___ var
+*BAND dst var var
+*BOR dst var var
+*BXOR dst var var
+*BSHL dst var var
+*BSHR dst var var
+*BSAR dst var var
 FUNCF rbase ___ ___
 IFUNCF rbase ___ ___
 JFUNCF rbase ___ lit
@@ -333,10 +340,15 @@ _LJ_LAYOUT = {"op": (0, 8), "A": (8, 8), "C": (16, 8), "B": (24, 8), "D": (16, 1
 _LJ_BIAS = {"jump": 0x8000}
 
 
-def _luajit(key, v21):
+def _luajit(key, v21, bitop=False):
     names, formats, roles = [], {}, {}
     for line in _LJ.strip().splitlines():
         n, ma, mb, mcd = line.split()
+        # Bit operators precede the runtime-only function headers in newer 2.1 builds.
+        if n.startswith("*"):
+            if not bitop:
+                continue
+            n = n[1:]
         if n.startswith("+"):
             if not v21:
                 continue
@@ -367,6 +379,7 @@ def _lj_modebits(roles, fmt):
 
 LUAJIT20 = _luajit("luajit2.0", False)
 LUAJIT21 = _luajit("luajit2.1", True)
+LUAJIT21_BITOP = _luajit("luajit2.1", True, bitop=True)
 
 ISAS = {i.key: i for i in (LUA51, LUA52, LUA53, LUA54, LUAJIT20, LUAJIT21)}
 
@@ -455,7 +468,7 @@ def _rules_puc(v):
 
 for _isa in (LUA51, LUA52, LUA53, LUA54):
     _isa.rules = {_isa.index[k]: f for k, f in _rules_puc(_isa.key).items()}
-for _isa in (LUAJIT20, LUAJIT21):
+for _isa in (LUAJIT20, LUAJIT21, LUAJIT21_BITOP):
     _isa.rules = {}
 
 # opcodes that never occur in a bytecode dump: LuaJIT normalises the JIT/interpreter
@@ -463,7 +476,7 @@ for _isa in (LUAJIT20, LUAJIT21):
 # function header; they still need a number in a full opcode map, but inference skips them.
 _LJ_RUNTIME = ("JFORI IFORL JFORL IITERL JITERL ILOOP JLOOP FUNCF IFUNCF JFUNCF FUNCV IFUNCV JFUNCV "
                "FUNCC FUNCCW").split()
-for _isa in (LUAJIT20, LUAJIT21):
+for _isa in (LUAJIT20, LUAJIT21, LUAJIT21_BITOP):
     _isa.never_dumped = {_isa.index[n] for n in _LJ_RUNTIME}
 for _isa in (LUA51, LUA52, LUA53, LUA54):
     _isa.never_dumped = set()

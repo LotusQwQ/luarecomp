@@ -35,6 +35,12 @@ def raw_profile(prof):
     return p
 
 
+def _check_isa(chunk, prof):
+    if chunk.isa is ISA.LUAJIT21_BITOP and prof.isa is not chunk.isa:
+        raise RecompError('LuaJIT BITOP samples use a different opcode table; set "flags": %d '
+                          'in the profile and group samples with matching flags' % chunk.flags)
+
+
 # ---------------------------------------------------------------- match-ops
 def _key_custom(w, prof):
     return w & ~(((1 << prof.layout["op"][1]) - 1) << prof.layout["op"][0])
@@ -77,6 +83,8 @@ def match_ops(pairs, prof):
     for cbytes, sbytes in pairs:
         cch = core.parse(cbytes, rp)
         sch = core.parse(sbytes, std_prof)
+        _check_isa(cch, prof)
+        _check_isa(sch, prof)
         todo = [(cch.root, sch.root)]
         while todo:
             a, b = todo.pop()
@@ -269,6 +277,7 @@ def infer_ops(chunks, prof, strict=True, fixed=None):
     last_ops, first_vararg = set(), set()
     for data in chunks:
         ch = core.parse(data, rp)
+        _check_isa(ch, prof)
         for path, c in _contexts(ch):
             code = c.f["code"]
             ws, maybe = [], []

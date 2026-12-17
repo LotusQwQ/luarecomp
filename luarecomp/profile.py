@@ -4,7 +4,7 @@
 A profile names the VM (``"lua": "5.1" | "5.2" | "5.3" | "5.4" | "luajit2.0" | "luajit2.1"``,
 default 5.3 for compatibility with v1 profiles) and then describes how the container
 differs from that VM's standard dump format.  Everything is optional; omitted keys take
-the standard value.  See README.md for the full reference.
+the standard value.  See README.zh-CN.md for the full reference.
 """
 import difflib
 import importlib.util
@@ -12,6 +12,7 @@ import json
 import os
 
 from . import isa as ISA
+from . import luajit
 from .errors import ProfileError, PluginError
 
 STD_LUAC_DATA = b"\x19\x93\r\n\x1a\n"
@@ -270,6 +271,9 @@ class Profile:
         if f is not None and (not isinstance(f, int) or f < 0):
             raise self.err("expected a non-negative integer", "flags")
         self.flags = f
+        # Keep the original opcode count (and thus affine modulus) for existing profiles.
+        if f is not None:
+            self.isa = luajit.dump_isa(self.lua, f)
 
     # ------------------------------------------------------------ opcodes / instruction layout
     def _opcodes(self, spec):
@@ -408,7 +412,10 @@ class Profile:
     def load(cls, path_or_name, allow_plugins=False):
         path = path_or_name
         if not os.path.exists(path):
-            here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "profiles")
+            package = os.path.dirname(os.path.abspath(__file__))
+            here = os.path.join(package, "profiles")
+            if not os.path.isdir(here):  # source checkout
+                here = os.path.join(os.path.dirname(package), "profiles")
             cand = os.path.join(here, path_or_name + ".json")
             if not os.path.exists(cand):
                 names = sorted(f[:-5] for f in os.listdir(here) if f.endswith(".json")) if os.path.isdir(here) else []

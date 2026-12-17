@@ -23,7 +23,7 @@ order); `dry_run` executes both chunks in a stub environment to catch the obviou
 Line and local-variable debug info of the main function is shifted, so error messages from
 the original code keep their line numbers.
 """
-from . import core, runtime, verify
+from . import core, luajit, runtime, verify
 from . import isa as ISA
 from .errors import RecompError, VerifyError
 from .profile import standard
@@ -178,7 +178,7 @@ def _inject_lj(chunk, child, force):
     # new GC constant goes to the *front* of the file order: it gets the highest index
     # D = sizekgc-1, and existing D values (counted from the end) do not change
     q["kgc"] = [("child",)] + list(kgc)
-    q["flags"] = root["flags"] | 0x01          # PROTO_CHILD
+    q["flags"] = root["flags"] | 0x01 | (child.root["flags"] & luajit.PROTO_BITOP)
     d = len(q["kgc"]) - 1
     fnew = ISA.encode(isa, {"op": isa.index["FNEW"], "A": 0, "D": d})
     call = ISA.encode(isa, {"op": isa.index["CALL"], "A": 0, "B": 1, "C": 1})
@@ -188,10 +188,10 @@ def _inject_lj(chunk, child, force):
         q["debug"] = _shift_lj_debug(root, 2, chunk.endian)
     # the child's prototypes must be read right before the main one (it is popped first)
     protos = list(chunk.protos[:-1]) + list(child.protos) + [q]
-    out = Chunk(chunk.lua, None, None, flags=chunk.flags, chunkname=chunk.chunkname, protos=protos,
+    flags = chunk.flags | (child.flags & luajit.F_BITOP)
+    out = Chunk(chunk.lua, None, None, flags=flags, chunkname=chunk.chunkname, protos=protos,
                 endian=chunk.endian)
-    from .luajit import _tree
-    out.root = _tree(out)
+    out.root = luajit._tree(out)
     return out
 
 
