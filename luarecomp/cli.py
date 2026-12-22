@@ -7,7 +7,7 @@ import os
 import sys
 import traceback
 
-from . import __version__, core, datatable, detect, diagnose, disasm, inject, opinfer, runtime, verify
+from . import __version__, core, datatable, detect, diagnose, disasm, inject, opinfer, verify
 from .errors import FormatError, RecompError
 from .profile import Profile, standard
 
@@ -57,27 +57,89 @@ def _is_bytecode(data):
 
 
 # ---------------------------------------------------------------- commands
+def cmd_doctor(a):
+    from .onboarding import doctor
+
+    info = doctor(a.require_all)
+    if a.json:
+        print(json.dumps(info, indent=2))
+    else:
+        print("luarecomp %s  |  Python %s  |  lupa %s  |  %s" %
+              (__version__, info["python"], info["lupa"] or "not installed", info["platform"]))
+        print("Python: %s" % info["executable"])
+        engines = info["engines"]
+        if info["lupa"]:
+            for name, vm in engines.items():
+                if not vm["ok"]:
+                    print("  --   %-10s %s" % (name, vm["error"]))
+                    continue
+                detail = ""
+                if "bitop" in vm:
+                    detail = "  (BITOP: %s)" % ("yes" if vm["bitop"] else "no")
+                print("  OK   %s%s" % (vm["version"], detail))
+        for error in info["package_errors"]:
+            print("  FAIL %s" % error)
+        ready = sum(vm["ok"] for vm in engines.values())
+        print("%d/%d VMs passed compile, load and execution." % (ready, len(engines)))
+        if info["package_errors"]:
+            print("Package data incomplete. Reinstall luarecomp in the Python environment above.")
+        if not info["lupa"] or not engines["5.3"]["ok"]:
+            print("Install lupa for this Python: python -m pip install --upgrade lupa")
+        elif ready < len(engines):
+            print("Some lupa wheels omit LuaJIT. Choose a build with the VMs you need.")
+        if info["ok"]:
+            print("Try: luarecomp demo")
+    return EXIT_OK if info["ok"] else EXIT_FAIL
+
+
+def cmd_demo(a):
+    from .onboarding import demo
+
+    info = demo()
+    if a.json:
+        print(json.dumps(info, indent=2))
+    else:
+        print("Lua %(lua)s  |  %(source)s" % info)
+        print("  Compile   %(profile)s: %(custom_bytes)d bytes" % info)
+        print("  Convert   standard Lua %(lua)s: %(standard_bytes)d bytes" % info)
+        print("  Rebuild   byte-for-byte match")
+        print("  Execute   source and converted chunk both returned %(result)d" % info)
+
+
 def cmd_compile(a):
     prof = _profile(a)
     name = a.chunkname or "@" + os.path.basename(a.src)
-    _write(a.out, core.compile(_read(a.src), prof, name.encode("utf-8"), a.strip))
+    _write(a.out, core.compile(_read(a.src), prof, name.encode("utf-8"), a.strip, lua_exe=a.lua))
+
+
+def _warn_host_arithmetic(prof):
+    if prof.needs_target_lua:
+        print("warning: target and host numeric types differ; format conversion cannot guarantee identical "
+              "arithmetic or undo constant folding. Use compile --lua PATH with matching source.", file=sys.stderr)
 
 
 def cmd_to_std(a):
     prof = _profile(a)
+    _warn_host_arithmetic(prof)
     _write(a.out, core.to_std(_read(a.src), prof))
 
 
 def cmd_from_std(a):
     prof = _profile(a)
+    _warn_host_arithmetic(prof)
     _write(a.out, core.from_std(_read(a.src), prof))
 
 
 def cmd_check(a):
     prof = _profile(a)
+    paths = _paths(a.chunks)
+    if a.compare_run is not None and len(paths) != 1:
+        raise RecompError("--compare-run requires exactly one chunk")
+    src = _read(a.compare_run) if a.compare_run is not None else None
     results = []
-    for path in _paths(a.chunks):
-        r = diagnose.check(_read(path), prof, os.path.basename(path), verbose=not a.quiet)
+    for path in paths:
+        r = diagnose.check(_read(path), prof, os.path.basename(path), verbose=not a.quiet,
+                           compare_src=src, lua_exe=a.lua)
         results.append(r)
         if not a.json:
             mark = "OK  " if r.ok else "FAIL"
@@ -89,6 +151,10 @@ def cmd_check(a):
     if a.json:
         print(json.dumps([r.as_dict() for r in results], ensure_ascii=False, indent=1))
     else:
+        if src is None:
+            print("Structure/load only; execution not compared.")
+        elif not bad:
+            print("Execution matched: return values and global writes.")
         print("%d/%d OK" % (len(results) - len(bad), len(results)))
         stages = {}
         for r in bad:
@@ -166,7 +232,10 @@ def cmd_match_ops(a):
     pairs = []
     for custom, src in a.pair:
         other = _read(src)
-        std = other if _is_bytecode(other) else runtime.compile_std(other, prof.lua, a.chunkname.encode())
+        std = other
+        if not _is_bytecode(other):
+            chunk = core.compile_chunk(other, prof, a.chunkname.encode(), lua_exe=a.lua)
+            std = core.dump(chunk, standard(prof.lua))
         pairs.append((_read(custom), std))
     res = opinfer.match_ops(pairs, prof)
     isa = prof.isa
@@ -222,11 +291,12 @@ def cmd_inject(a):
     data = _read(a.chunk)
     prof = _profile(a, data)
     ch = core.parse(data, prof)
-    child = inject.compile_child(_read(a.code), prof.lua, isolate=a.isolate, on_error=a.on_error)
+    child = inject.compile_child(_read(a.code), prof, isolate=a.isolate, on_error=a.on_error, lua_exe=a.lua)
     new = inject.inject(ch, child, force=a.force)
     for line in inject.verify_injection(ch, new):
         print("  check: " + line)
     if a.dry_run:
+        _warn_host_arithmetic(prof)
         same, r1, r2 = inject.dry_run(ch, new)
         print("  dry run (stub environment): original %s" % (r1,))
         print("                              patched  %s" % (r2,))
@@ -236,6 +306,7 @@ def cmd_inject(a):
 def cmd_run(a):
     data = _read(a.chunk)
     prof = _profile(a, data)
+    _warn_host_arithmetic(prof)
     env = _read(a.env) if a.env else None
     values = datatable.run(data, prof, records=a.record or (), env_lua=env)
     txt = json.dumps(values, ensure_ascii=False, indent=1 if a.pretty else None)
@@ -258,12 +329,13 @@ def cmd_build_table(a):
     if not a.values:
         values = [values]              # the file holds the single returned value
     data, src = datatable.build(values, prof, a.chunkname.encode("utf-8"), constructor=a.constructor,
-                                type_name=a.type_name)
+                                type_name=a.type_name, lua_exe=a.lua)
     if a.source:
         with open(a.source, "wb") as f:
             f.write(src)
         print("wrote %s (generated Lua source)" % a.source)
     records = [a.constructor] if a.constructor else ()
+    _warn_host_arithmetic(prof)
     back = datatable.run(data, prof, records=records)
     d = datatable.diff(values, back)
     if d:
@@ -299,11 +371,24 @@ def build_parser():
     sub = ap.add_subparsers(dest="cmd", metavar="command")
     sub.required = True
 
+    sp = sub.add_parser("doctor", help="test the installed Python, lupa, Lua VMs and package data")
+    sp.add_argument("--require-all", action="store_true", help="require all six VMs instead of the demo VM (Lua 5.3)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+    sp.set_defaults(fn=cmd_doctor)
+
+    sp = sub.add_parser("demo", help="compile, convert and run a built-in Lua 5.3 example")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+    sp.set_defaults(fn=cmd_demo)
+
     def prof(sp, required=True):
         sp.add_argument("-p", "--profile", required=required, help="profile JSON path or built-in name")
         return sp
 
+    def interpreter(sp):
+        sp.add_argument("--lua", metavar="PATH", help="trusted stock PUC Lua executable with target numeric types")
+
     sp = prof(sub.add_parser("compile", help="Lua source -> modified bytecode"))
+    interpreter(sp)
     sp.add_argument("src")
     sp.add_argument("-o", "--out", required=True)
     sp.add_argument("-n", "--chunkname", help="chunk name stored in the bytecode (default @<file name>)")
@@ -321,7 +406,10 @@ def build_parser():
     sp.set_defaults(fn=cmd_from_std)
 
     sp = prof(sub.add_parser("check", help="verify a profile against real chunks, with diagnostics"))
+    interpreter(sp)
     sp.add_argument("chunks", nargs="+")
+    sp.add_argument("--compare-run", metavar="SOURCE", help="execute ONE trusted chunk and its trusted Lua "
+                    "source, compare returns and global writes (not sandboxed)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     sp.add_argument("-q", "--quiet", action="store_true", help="no hex dumps")
     sp.add_argument("-v", "--verbose", action="store_true", help="also print details of passing chunks")
@@ -341,6 +429,7 @@ def build_parser():
     sp.set_defaults(fn=cmd_infer_ops)
 
     sp = prof(sub.add_parser("match-ops", help="recover opcodes from chunks whose source you have"))
+    interpreter(sp)
     sp.add_argument("--pair", nargs=2, action="append", required=True, metavar=("CHUNK", "SOURCE"),
                     help="a chunk and its source (.lua) or standard bytecode; repeat for more pairs")
     sp.add_argument("-n", "--chunkname", default="=?", help="chunk name used when compiling sources")
@@ -360,6 +449,7 @@ def build_parser():
 
     sp = prof(sub.add_parser("inject", help="run extra Lua code at the start of a chunk"), required=False)
     sp.add_argument("chunk")
+    interpreter(sp)
     sp.add_argument("--code", required=True, help="Lua source file to inject")
     sp.add_argument("-o", "--out", required=True)
     sp.add_argument("--isolate", action="store_true", help="run the injected code under pcall")
@@ -379,6 +469,7 @@ def build_parser():
     sp.set_defaults(fn=cmd_run)
 
     sp = prof(sub.add_parser("build-table", help="JSON -> Lua source -> compiled chunk (inverse of run)"))
+    interpreter(sp)
     sp.add_argument("json", help="JSON file; by default the list of return values written by `run`")
     sp.add_argument("-o", "--out", required=True)
     sp.add_argument("--single", dest="values", action="store_false",

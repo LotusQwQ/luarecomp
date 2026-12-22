@@ -64,8 +64,8 @@ def compile_std(src, chunkname=b"=?", strip=False):
     return _rt.compile_std(src, "5.3", chunkname, strip)
 
 
-def compile(src, prof, chunkname=b"=?", strip=False):
-    return convert(compile_std(src, chunkname, strip), STANDARD, prof)
+def compile(src, prof, chunkname=b"=?", strip=False, *, lua_exe=None):
+    return _core.compile(src, prof, chunkname, strip, lua_exe=lua_exe)
 
 
 def compile_proto(src, chunkname=b"=?", strip=False):

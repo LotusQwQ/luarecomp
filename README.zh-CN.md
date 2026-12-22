@@ -13,7 +13,7 @@
 魔改字节码 ──(profile)──▶ 标准字节码 ──▶ 真 VM 里 load / 执行 / 静态校验
 ```
 
-编译永远交给对应版本的**真实编译器**（lupa 自带 Lua 5.1–5.4、LuaJIT 2.0/2.1），本工具只负责格式转换，所以生成的指令和官方编译器完全一致。
+默认使用 lupa 自带的编译器。目标的整数或浮点数宽度不同时，要在匹配的 Lua 解释器里编译，见下文。
 
 设计思路、模块划分，以及能做到和做不到的事，见 [docs/DESIGN.md](docs/DESIGN.md)。
 
@@ -31,13 +31,33 @@
 
 可描述的魔改：签名 / 版本 / format / LUAC_DATA、文件头字段的增删和顺序、尺寸字节、大小端、整数和浮点宽度、函数结构各段的**顺序**和**额外字段**、计数 / 行号 / 字符串长度的**编码方式**（int32、u16、varint、uleb128…）、常量类型标记重编号、opcode 平移或任意置换、**指令位域重新排布**、字符串常量 XOR。更深的改动用**插件**（几行 Python）补上。
 
-## 安装
+## 安装与自检
+
+使用 Python 3.10 或更高版本，推荐在虚拟环境中安装：
 
 ```bash
-python -m pip install .   # 在仓库根目录运行，会自动安装 lupa
+python -m pip install luarecomp
+luarecomp doctor
+luarecomp demo
 ```
 
-Python 3.10+。也可以只安装 `lupa`，在仓库根目录用 `python -m luarecomp ...`。
+安装时会自动安装 lupa，并附带 8 个 profile。内置演示无须单独安装 Lua，也不用下载样本。它把 `35 + 7` 编译为示例格式，转回标准 Lua 5.3，再逐字节核对回写结果，最后对照执行，预期都返回 **42**。
+
+- 只使用命令行工具，也可以用 `pipx install luarecomp` 隔离依赖。
+- 找不到命令时，使用安装时同一个 Python 执行 `python -m luarecomp doctor` 和 `python -m luarecomp demo`。
+- `doctor` 逐一测试 6 种 VM 的编译、加载和执行。默认要求演示用的 Lua 5.3 可用，部分平台的 lupa 不带 LuaJIT。CI 可用 `doctor --require-all --json` 要求全部通过。
+- 从源码安装：在仓库根目录运行 `python -m pip install .`。
+
+### 目标使用 32 位数值时
+
+例如 Lua 5.3 开了 `LUA_32BITS`，要用 `--lua` 指向版本和数值类型匹配、输出标准格式的可信 Lua 解释器（不是 luac）。先用双精度把常量算完再写成单精度，可能改变取整或条件分支。未指定或数值类型不匹配时，编译会报错并保留原有输出文件。
+
+```bash
+python -m luarecomp compile prices.lua -p target.json --lua /path/to/lua -o prices.bytes
+python -m luarecomp check prices.bytes -p target.json --compare-run prices.lua --lua /path/to/lua
+```
+
+`build-table`、`inject` 和 `match-ops` 编译源码时也支持 `--lua`。Python 的 `compile`、`diagnose.check` 使用 `lua_exe=...`。格式转换无法还原编译时已经舍入的常量。Lua 5.1 和 5.2 的 `--strip` 会递归移除源码名、行号表、局部变量名和上值名。
 
 ### LuaJIT 2.1 的位运算兼容性
 
@@ -120,11 +140,13 @@ python -m luarecomp check -p my_game.json chunks/*.bytes
 
 1. **解析**：报告字节偏移、结构路径（如 `main/3/1`）、字段名（如 `K[12].tag`）、最后成功读到的几个字段，以及偏移附近的十六进制内容。还会给出提示，比如"LUAC_INT 不对，多半是整数宽度或大小端错了"。
 2. **逐字节回写**：报告第一个不一致的字节，以及它在原文件里属于哪个字段、在重写结果里由哪个字段写出。
-3. **语义**：转成标准字节码后跑静态校验器，再交给真实 VM 加载。违规按 opcode 汇总，直接指出**哪个自定义 opcode 号**可疑。
+3. **结构和加载**：转成标准字节码后跑静态校验器，再交给真实 VM 加载。违规按 opcode 汇总，直接指出**哪个自定义 opcode 号**可疑。
 
 第 3 个步骤很重要：**Lua 5.2 以后的加载器根本不校验字节码**。opcode 映射错了，`load` 照样成功，运行时才崩溃或算错。v1 的 `check` 只做到 load 这一步，会把错误的 profile 报成 OK。如果只有极少数指令违规，提示会改成"更像是这一处数据损坏或手工生成"，而不是"映射错"。
 
-`--json` 输出机器可读结果，`-q` 不打印十六进制内容。
+默认不会调用待测脚本。加减法等操作数形状相同的指令即使互换，也可能通过上述检查。只有源码和字节码都可信时，才用 `check --compare-run 原始.lua` 对照单个文件。Python 使用 `diagnose.check(data, profile, compare_src=source)`。两段代码在子进程的不同环境中无参运行，比较返回值个数、类型、嵌套表原始内容和直接写入的全局变量。子进程不是安全沙箱。选用结果稳定、返回纯数据的样本；函数值无法比较，宿主 I/O、元方法行为和没跑到的路径不在对照范围内。
+
+`--json` 中的 `comparison` 为 `not_run`、`matched` 或 `failed`。执行错误或结果不同会在 `compare` 阶段失败。`-q` 不打印十六进制内容。
 
 ---
 
@@ -342,7 +364,7 @@ LUARECOMP_SLOW=1 python -m unittest discover -s tests   # 加上超大函数（E
 报告问题时最好附上：
 - 运行的完整命令，以及完整的输出（`check` 的输出已经带有偏移和字段信息，直接贴上即可；需要 Python 调用栈时加 `--traceback`）；
 - 你的 profile；
-- Python、lupa 和本工具的版本（`python -m luarecomp --version`）。
+- Python、lupa 和本工具的版本（`python -m luarecomp doctor`，分享输出前请去掉本机路径）。
 
 请不要附带第三方商业产品的字节码文件、密钥或针对它们的 profile（见上文「使用边界」）。需要样本才能复现时，尽量用标准 Lua 编译一段最小代码，再用虚构的 profile 转换出来。
 

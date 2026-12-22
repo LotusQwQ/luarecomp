@@ -134,6 +134,15 @@ class Profile:
             raise ProfileError("expected an integer in %d..%d, got %r" % (lo, hi, v), key, self.source)
         return v
 
+    @property
+    def needs_target_lua(self):
+        """Would compiling with the standard VM fold constants at the wrong precision?"""
+        if self.family == "luajit":
+            return False
+        if self.lua in ("5.1", "5.2"):
+            return bool(self.integral) or self.sizes["number"] != 8
+        return self.sizes["integer"] != 8 or self.sizes["number"] != 8
+
     def err(self, msg, key=None):
         return ProfileError(msg, key, self.source)
 
@@ -409,14 +418,16 @@ class Profile:
 
     # ------------------------------------------------------------ loading
     @classmethod
-    def load(cls, path_or_name, allow_plugins=False):
-        path = path_or_name
-        if not os.path.exists(path):
+    def load(cls, path_or_name, allow_plugins=False, *, builtin_only=False):
+        path = os.fspath(path_or_name)
+        if builtin_only and os.path.basename(path) != path:
+            raise ProfileError("expected a built-in profile name")
+        if builtin_only or not os.path.exists(path):
             package = os.path.dirname(os.path.abspath(__file__))
             here = os.path.join(package, "profiles")
             if not os.path.isdir(here):  # source checkout
                 here = os.path.join(os.path.dirname(package), "profiles")
-            cand = os.path.join(here, path_or_name + ".json")
+            cand = os.path.join(here, path + ".json")
             if not os.path.exists(cand):
                 names = sorted(f[:-5] for f in os.listdir(here) if f.endswith(".json")) if os.path.isdir(here) else []
                 raise ProfileError("no such file, and no built-in profile of that name%s; built-in: %s"

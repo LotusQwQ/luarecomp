@@ -5,8 +5,9 @@ Three layers, each one only runs when the previous one passed:
   1. parse      -> FormatError with offset, structural path, field, field trail, hex dump
   2. round trip -> first differing byte, which field it belongs to in the original
                    (reader trace) and which field produced it in the rewrite (writer trace)
-  3. semantics  -> static verifier on the converted code + load in the real VM; violations
+  3. structure  -> static verifier on the converted code + load in the real VM; violations
                    are grouped per opcode so a wrong opcode-map entry stands out
+  Optional: execute a trusted source/bytecode pair only when explicitly requested.
 """
 from . import core, luajit, runtime, verify
 from .errors import FormatError, RecompError, hexdump
@@ -20,7 +21,7 @@ class CheckResult:
         self.ok = False
         self.lines = []
         self.issues = []
-        self.data = {}
+        self.data = {"comparison": "not_run"}
 
     def as_dict(self):
         return {"name": self.name, "ok": self.ok, "stage": self.stage, "details": self.lines, **self.data}
@@ -34,7 +35,12 @@ def _span_at(spans, off):
     return best
 
 
-def check(data, prof, name="chunk", verbose=True, run_verify=True):
+def check(data, prof, name="chunk", verbose=True, run_verify=True, *, compare_src=None, lua_exe=None):
+    """By default never execute a chunk. compare_src opts into running both trusted inputs."""
+    if lua_exe is not None and compare_src is None:
+        raise RecompError("--lua requires --compare-run for check")
+    if compare_src is not None and not run_verify:
+        raise RecompError("execution comparison requires static verification")
     r = CheckResult(name)
     try:
         ch = core.parse(data, prof, trace=True)
@@ -103,9 +109,32 @@ def check(data, prof, name="chunk", verbose=True, run_verify=True):
             r.lines.append("this chunk uses bit operators (BITOP 0x10), which require LuaJIT "
                            "2.1.1784535649 or newer; check the LuaJIT bundled with lupa")
         return r
-    if r.stage is None:
-        r.ok = True
-        n_fn = sum(1 for _ in ch.walk())
-        r.lines.append("ok: parse, byte-exact round trip, verifier clean, loads in real %s (%d functions)"
-                       % (prof.lua, n_fn))
+    if r.stage is not None:
+        return r
+
+    n_fn = sum(1 for _ in ch.walk())
+    r.lines.append("parse, byte-exact round trip, %sloads in host %s (%d functions)"
+                   % ("verifier clean, " if run_verify else "", prof.lua, n_fn))
+    if compare_src is None:
+        r.lines.append("execution not compared; matching operand shapes can hide wrong opcode mappings")
+        if prof.needs_target_lua:
+            r.lines.append("the target uses different numeric types; host arithmetic can differ")
+    else:
+        try:
+            if lua_exe is not None:
+                _, native = core.native_compile(compare_src, prof, b"=reference", False, lua_exe)
+                std = core.dump(ch, native)
+            elif prof.needs_target_lua:
+                raise RecompError("comparison needs --lua PATH for the target numeric types")
+            difference = runtime.compare(compare_src, std, prof.lua, lua_exe)
+        except RecompError as exc:
+            difference = str(exc)
+        if difference:
+            r.stage = "compare"
+            r.data["comparison"] = "failed"
+            r.lines.append(difference)
+            return r
+        r.data["comparison"] = "matched"
+        r.lines.append("execution matched: return values and global writes")
+    r.ok = True
     return r

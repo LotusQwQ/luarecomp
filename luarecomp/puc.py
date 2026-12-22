@@ -717,6 +717,15 @@ def parse(data, prof, trace=False):
     return chunk
 
 
+def strip_debug(chunk):
+    """Lua 5.1/5.2 string.dump ignores strip. Mirror luac -s on each prototype."""
+    for _, fn in chunk.walk():
+        fn["source"] = None
+        fn["lines"] = []
+        fn["locvars"] = []
+        fn["upnames"] = []
+
+
 def dump(chunk, prof, trace=False):
     if chunk.lua != prof.lua:
         raise FormatError("chunk is Lua %s but the profile %r is for %s" % (chunk.lua, prof.name, prof.lua))

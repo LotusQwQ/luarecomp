@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import util  # noqa: F401  (sets sys.path)
 from util import R, RT, sources
@@ -16,6 +17,66 @@ def call(*argv):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         rc = cli.main(list(argv))
     return rc, out.getvalue(), err.getvalue()
+
+
+class GettingStarted(unittest.TestCase):
+    def test_doctor_probes_each_runtime(self):
+        rc, report, err = call("doctor", "--json")
+        self.assertEqual(rc, 0, err)
+        info = json.loads(report)
+        self.assertEqual(info["luarecomp"], R.__version__)
+        self.assertEqual(info["package_errors"], [])
+        self.assertEqual(set(info["engines"]), set(util.ALL_VERSIONS))
+        self.assertTrue(info["engines"]["5.3"]["ok"])
+        self.assertIn("Lua 5.3", info["engines"]["5.3"]["version"])
+
+    def test_optional_vm_and_required_vm(self):
+        from luarecomp import onboarding
+        probe = onboarding._probe
+
+        def missing_jit(lua):
+            if lua.startswith("luajit"):
+                raise R.RecompError("not in this wheel")
+            return probe(lua)
+
+        with patch.object(onboarding, "_probe", side_effect=missing_jit):
+            self.assertEqual(call("doctor")[0], 0)
+            rc, out, _ = call("doctor", "--require-all", "--json")
+            self.assertEqual(rc, 1)
+            self.assertFalse(json.loads(out)["engines"]["luajit2.1"]["ok"])
+        with patch.object(onboarding, "_probe", side_effect=R.RecompError("missing lupa")):
+            rc, out, _ = call("doctor")
+            self.assertEqual(rc, 1)
+            self.assertIn("pip install", out)
+
+    def test_missing_lupa_shows_one_repair_command(self):
+        from importlib.metadata import PackageNotFoundError
+        with patch("luarecomp.onboarding.metadata.version", side_effect=PackageNotFoundError):
+            rc, out, _ = call("doctor")
+            self.assertEqual(rc, 1)
+            self.assertEqual(out.count("pip install"), 1)
+
+    def test_demo_uses_only_bundled_examples(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "example_custom", "not a profile")
+            previous = os.getcwd()
+            try:
+                os.chdir(d)
+                rc, report, err = call("demo", "--json")
+                self.assertEqual(rc, 0, err)
+                info = json.loads(report)
+                self.assertEqual(info["result"], 42)
+                self.assertTrue(info["byte_exact"])
+                self.assertEqual(info["comparison"], "matched")
+                self.assertEqual(os.listdir(d), ["example_custom"])
+            finally:
+                os.chdir(previous)
+
+    def test_demo_detects_bad_rebuild(self):
+        with patch("luarecomp.core.from_std", return_value=b"broken"):
+            rc, _, err = call("demo")
+            self.assertNotEqual(rc, 0)
+            self.assertIn("rebuilt", err)
 
 
 class CLI(unittest.TestCase):

@@ -4,14 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "luarecomp"
-version = "2.0.1"
-description = "Compile Lua source into modified bytecode formats (Lua 5.1-5.4, LuaJIT 2.0/2.1) and convert them back"
+version = "2.1.0"
+description = "Compile, convert and validate custom Lua 5.1-5.4 and LuaJIT bytecode with a CLI and Python API"
+authors = [{name = "LotusQwQ"}]
+keywords = ["lua", "luajit", "bytecode", "compiler", "disassembler", "cli"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Lua",
+    "Topic :: Software Development :: Compilers",
+    "Topic :: Software Development :: Testing",
+]
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 dependencies = ["lupa>=2.0"]
 
 [project.urls]
+Documentation = "https://github.com/LotusQwQ/luarecomp#readme"
+Releases = "https://github.com/LotusQwQ/luarecomp/releases"
 Repository = "https://github.com/LotusQwQ/luarecomp"
 Issues = "https://github.com/LotusQwQ/luarecomp/issues"
 
@@ -26,4 +38,5 @@ py-modules = ["lua53recomp"]
 "luarecomp.profiles" = "profiles"
 
 [tool.setuptools.package-data]
+"luarecomp" = ["compare.lua"]
 "luarecomp.profiles" = ["*.json"]

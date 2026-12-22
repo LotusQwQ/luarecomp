@@ -273,10 +273,10 @@ def _emit(out, g, name, v, path, constructor, type_key, depth):
         out.append(b"local " + name + b" = " + g.value(v, path))
 
 
-def build(values, prof, chunkname=b"=table", **kw):
+def build(values, prof, chunkname=b"=table", *, lua_exe=None, **kw):
     """JSON data -> chunk bytes in the profile's format (compiled by the real compiler)."""
     src = build_source(values, **kw)
-    return core.compile(src, prof, chunkname), src
+    return core.compile(src, prof, chunkname, lua_exe=lua_exe), src
 
 
 # ---------------------------------------------------------------- compare

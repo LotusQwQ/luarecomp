@@ -1,7 +1,7 @@
 """inspect: header arrangements are tried, not guessed; ambiguity is reported."""
 import unittest
 
-from util import R, VERSIONS
+from util import R, RT, VERSIONS
 from luarecomp import detect
 
 LONG = b"local s = '" + b"x" * 300 + b"' return s, 1, 2.5"
@@ -36,7 +36,9 @@ class Detect(unittest.TestCase):
                 prof = R.Profile(d)
                 if prof.lua not in VERSIONS:
                     self.skipTest("%s not available" % prof.lua)
-                res = detect.inspect([R.compile(LONG, prof)])
+                # This fixture tests the header layout, not target-width compilation.
+                data = R.from_std(RT.compile_std(LONG, prof.lua), prof)
+                res = detect.inspect([data])
                 self.assertEqual(len(res["groups"]), 1, res["report"])
                 self.assertEqual(res["profile"]["lua"], prof.lua)
 

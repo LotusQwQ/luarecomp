@@ -37,7 +37,7 @@ class InjectError(RecompError):
 MARK = b"luarecomp-inject"     # chunk name given to injected children (detects double injection)
 
 
-def compile_child(src, lua, isolate=False, on_error=None, chunkname=None):
+def compile_child(src, lua, isolate=False, on_error=None, chunkname=None, *, lua_exe=None):
     """Compile `src` for injection.  isolate=True wraps it in pcall; on_error is Lua code
     run with the error in `err` when the injected code fails."""
     if isinstance(src, str):
@@ -46,7 +46,7 @@ def compile_child(src, lua, isolate=False, on_error=None, chunkname=None):
         handler = on_error.encode() if isinstance(on_error, str) else (on_error or b"")
         src = (b"local __ok, err = pcall(function() " + src + b"\nend) if not __ok then " + handler + b" end")
     name = chunkname or (b"=" + MARK)
-    return core.compile_chunk(src, lua, name)
+    return core.compile_chunk(src, lua, name, lua_exe=lua_exe)
 
 
 def _puc_marker(f, isa, lua):

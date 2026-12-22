@@ -1,19 +1,31 @@
 # luarecomp
 
-[简体中文](README.zh-CN.md) · [Profile examples](profiles/) · [Design notes (中文)](docs/DESIGN.md) · [MIT](LICENSE)
+[简体中文](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md) · [Profile examples](https://github.com/LotusQwQ/luarecomp/tree/main/profiles) · [Design notes (中文)](https://github.com/LotusQwQ/luarecomp/blob/main/docs/DESIGN.md) · [MIT](https://github.com/LotusQwQ/luarecomp/blob/main/LICENSE)
 
-Convert Lua bytecode between a **custom binary layout** and the **standard dump for the same VM**. Check a whole build for incompatible chunks and see where each one failed: parsing, a byte-for-byte round trip, static instruction checks, or loading in a real Lua VM.
+Compile Lua source for a custom bytecode layout, convert it back to a standard dump for the same VM, and check an entire build for incompatible chunks. The CLI and Python API support **Lua 5.1–5.4 and LuaJIT 2.0/2.1**. A JSON profile describes each layout.
 
-Supports PUC Lua 5.1, 5.2, 5.3, 5.4 and LuaJIT 2.0, 2.1. Compilation and loading use [lupa](https://github.com/scoder/lupa). Each layout is a JSON profile. This is not a source decompiler or a translator between VM versions.
+## Install and try it
 
-## Try a round trip
-
-Use Python 3.10+ in a virtual environment. From a fresh clone:
+Use Python 3.10+ in a virtual environment:
 
 ```sh
-git clone https://github.com/LotusQwQ/luarecomp.git
-cd luarecomp
-python -m pip install .
+python -m pip install luarecomp
+luarecomp doctor
+luarecomp demo
+```
+
+The installer includes eight profiles and pulls in [lupa](https://github.com/scoder/lupa) for the Lua runtimes. The demo needs no external Lua installation, input files or network access. It compiles `35 + 7` using the example layout, converts it to standard Lua 5.3, rebuilds the original bytes and checks that both programs return **42**.
+
+- **CLI only:** `pipx install luarecomp` keeps dependencies isolated.
+- **Command not found?** Run `python -m luarecomp doctor` and `python -m luarecomp demo` with the same Python used for installation.
+- **Missing VM?** `doctor` tests each runtime by compiling, loading and running code. It requires Lua 5.3 for the demo; some lupa builds omit LuaJIT. Use `doctor --require-all --json` in CI to require all six.
+- **From a checkout:** run `python -m pip install .` in the repository root.
+
+## Try a round trip with files
+
+In a scratch directory:
+
+```sh
 python -c "from pathlib import Path; Path('demo.lua').write_text('return 6 * 7')"
 luarecomp compile demo.lua -p example_custom -o demo.bytes
 luarecomp check -p example_custom demo.bytes
@@ -21,7 +33,7 @@ luarecomp to-std demo.bytes -p example_custom -o demo.luac
 luarecomp check -p lua53 demo.luac
 ```
 
-Both checks should end with `1/1 OK`. The [fictional profile](profiles/example_custom.json) changes the signature, constant tags and opcode numbering. Try `luarecomp check -p lua53 demo.bytes` to see how the wrong profile fails at the signature, before the VM sees the chunk.
+Both checks should end with `1/1 OK`. The [fictional profile](https://github.com/LotusQwQ/luarecomp/blob/main/profiles/example_custom.json) changes the signature, constant tags and opcode numbering. Try `luarecomp check -p lua53 demo.bytes` to see how the wrong profile fails at the signature, before the VM sees the chunk.
 
 To write the custom format again:
 
@@ -42,7 +54,18 @@ Use `lua51`, `lua52`, `lua53`, `lua54`, `luajit20`, `luajit21`, or a path to a J
 }
 ```
 
-Keep the VM and compiler settings paired. `inspect` can suggest a draft from samples, but a header match does not establish which instruction mapping is correct. See the [profile reference (中文)](README.zh-CN.md#profile-参考) for field order, encodings and layouts.
+Keep the VM and compiler settings paired. `inspect` can suggest a draft from samples, but a header match does not establish which instruction mapping is correct. See the [profile reference (中文)](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md#profile-参考) for field order, encodings and layouts.
+
+### Match the target's arithmetic
+
+For PUC Lua with nonstandard numeric types (e.g. Lua 5.3 built with `LUA_32BITS`), pass the path to a trusted, matching **Lua interpreter**, not `luac`. Use a stock dump layout in that interpreter; the profile describes the output format. Folding constants in double precision before rounding to a float can change a result or branch. A missing or incompatible compiler fails before writing the output.
+
+```sh
+luarecomp compile prices.lua -p target.json --lua /path/to/lua -o prices.bytes
+luarecomp check -p target.json prices.bytes --compare-run prices.lua --lua /path/to/lua
+```
+
+`--lua` is also available for source inputs to `build-table`, `inject` and `match-ops`. In Python pass `lua_exe=...` to `compile` or `diagnose.check`. Format conversion alone cannot change compiler decisions or emulate target arithmetic. `--strip` discards source names, line tables and local/upvalue names, including on Lua 5.1 and 5.2.
 
 ## Check a release directory
 
@@ -58,8 +81,11 @@ The command writes a JSON array to stdout. Exit code `0` means every file passed
 | `round-trip` | The file parsed but did not serialize identically. Look for an unrepresented field or encoding. |
 | `verify` | Check instruction operands, registers and constants. Some VMs accept invalid instructions at load time. |
 | `load` | Compare the local lupa build with the target VM, including LuaJIT flags and revision. |
+| `compare` | Check the returned values, global writes, interpreter and any runtime error. |
 
-`verify` is static. `check` also attempts a real load, without calling the chunk. A successful check cannot distinguish every semantically different instruction with identical operands. Confirm behavior on your target with known inputs and outputs.
+`verify` is static. Default `check` also loads but never calls the chunk. Instructions such as ADD and SUB can pass the same structural checks.
+
+For **trusted inputs only**, `check --compare-run original.lua` (Python: `diagnose.check(data, profile, compare_src=source)`) runs the reference and one converted chunk with no arguments. It compares return count, scalar types, nested raw table contents and direct global writes in separate environments. Use deterministic probes returning data, not functions. This is a child process, **not a sandbox**. It does not check host I/O, metatable behavior or unexercised paths. The JSON field `comparison` is `not_run`, `matched` or `failed`.
 
 ### LuaJIT 2.1 bit operators
 
@@ -92,6 +118,6 @@ assert lua.from_std(standard, profile) == custom
 
 Run `python -m unittest discover -s tests` from the repository. The suite uses synthetic formats and compiler output. Set `LUARECOMP_REQUIRE_ALL=1` to require all six VMs and `LUARECOMP_SLOW=1` for the large-function corpus. Some lupa wheels omit LuaJIT.
 
-Use only code and assets you own or have permission to modify. Treat bytecode and profile plugins as executable inputs. Do not load or run untrusted chunks. This project does not unpack or decrypt containers, bypass signing or access controls, or support cheating. See the [full usage policy](README.zh-CN.md#使用边界与免责声明).
+This is not a source decompiler or a translator between VM versions. Use only code and assets you own or have permission to modify. Treat bytecode and profile plugins as executable inputs. Do not load or run untrusted chunks. This project does not unpack or decrypt containers, bypass signing or access controls, or support cheating. See the [full usage policy](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md#使用边界与免责声明).
 
-For [bug reports](https://github.com/LotusQwQ/luarecomp/issues), include the command, VM and lupa versions, first failing stage and a small synthetic reproduction. Do not upload proprietary scripts, keys or private profiles.
+For [bug reports](https://github.com/LotusQwQ/luarecomp/issues), include the command, the relevant VM and lupa versions from `doctor`, first failing stage and a small synthetic reproduction. Do not upload proprietary scripts, keys or private profiles.
