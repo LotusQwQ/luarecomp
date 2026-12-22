@@ -11,4 +11,4 @@ from .errors import FormatError, PluginError, ProfileError, RecompError, VerifyE
 from .profile import Profile, standard  # noqa: F401
 from .puc import Chunk  # noqa: F401
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"

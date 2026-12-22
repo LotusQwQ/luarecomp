@@ -1,6 +1,6 @@
 # luarecomp
 
-[简体中文](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md) · [Profile examples](https://github.com/LotusQwQ/luarecomp/tree/main/profiles) · [Design notes (中文)](https://github.com/LotusQwQ/luarecomp/blob/main/docs/DESIGN.md) · [MIT](https://github.com/LotusQwQ/luarecomp/blob/main/LICENSE)
+[简体中文](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md) · [Profile examples](https://github.com/LotusQwQ/luarecomp/tree/main/profiles) · [Design notes (中文)](https://github.com/LotusQwQ/luarecomp/blob/main/docs/DESIGN.md) · [No-Cheats License](https://github.com/LotusQwQ/luarecomp/blob/main/LICENSE)
 
 Compile Lua source for a custom bytecode layout, convert it back to a standard dump for the same VM, and check an entire build for incompatible chunks. The CLI and Python API support **Lua 5.1–5.4 and LuaJIT 2.0/2.1**. A JSON profile describes each layout.
 
@@ -118,6 +118,16 @@ assert lua.from_std(standard, profile) == custom
 
 Run `python -m unittest discover -s tests` from the repository. The suite uses synthetic formats and compiler output. Set `LUARECOMP_REQUIRE_ALL=1` to require all six VMs and `LUARECOMP_SLOW=1` for the large-function corpus. Some lupa wheels omit LuaJIT.
 
-This is not a source decompiler or a translator between VM versions. Use only code and assets you own or have permission to modify. Treat bytecode and profile plugins as executable inputs. Do not load or run untrusted chunks. This project does not unpack or decrypt containers, bypass signing or access controls, or support cheating. See the [full usage policy](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md#使用边界与免责声明).
+This is not a source decompiler or a translator between VM versions. Use only code and assets you own or have permission to modify. Treat bytecode and profile plugins as executable inputs. Do not load or run untrusted chunks. This project does not unpack or decrypt containers, bypass signing or access controls, or support cheating. See the [project support policy](https://github.com/LotusQwQ/luarecomp/blob/main/README.zh-CN.md#使用边界与免责声明).
 
 For [bug reports](https://github.com/LotusQwQ/luarecomp/issues), include the command, the relevant VM and lupa versions from `doctor`, first failing stage and a small synthetic reproduction. Do not upload proprietary scripts, keys or private profiles.
+
+## License
+
+The [luarecomp No-Cheats License 1.0](https://github.com/LotusQwQ/luarecomp/blob/main/LICENSE) is a source-available license based on MIT. You may use, copy, modify, merge, publish, distribute, sublicense and sell the software, including for commercial purposes. Keep the copyright and full permission notice, including the restriction below, in all copies or substantial portions of the software.
+
+The only added restriction is that you may not use luarecomp, in whole or in part, modified or not, to create or distribute game cheats. This also prohibits distributing cheats made with luarecomp or containing its code, whether for free or for payment.
+
+A cheat is code designed to give a player an unfair advantage in violation of the game developer's or operator's rules. Activities expressly authorized by the developer or operator are exempt.
+
+The license bundled with each release applies to that release. [v2.1.0](https://github.com/LotusQwQ/luarecomp/blob/v2.1.0/LICENSE) and earlier MIT releases remain under MIT.
